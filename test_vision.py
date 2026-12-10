@@ -1,13 +1,13 @@
 import cv2
+import numpy as np
 
-# Connect to the working camera
 camera = cv2.VideoCapture(1, cv2.CAP_AVFOUNDATION)
 
 if not camera.isOpened():
     print("Could not open camera.")
     exit()
 
-print("Live camera feed started! Press Q to quit.")
+print("Brightness analysis started! Press Q to quit.")
 
 while True:
     success, frame = camera.read()
@@ -16,15 +16,22 @@ while True:
         print("Could not read frame.")
         break
 
-    # Display the camera feed
-    cv2.imshow("Visual Synthesizer - Camera", frame)
+    # Convert to grayscale
+    gray_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-    # Press Q to close the window
+    # Calculate average brightness
+    brightness = np.mean(gray_frame)
+
+    # Display brightness in terminal
+    print(f"Average brightness: {brightness:.2f}")
+
+    # Display camera feed
+    cv2.imshow("Visual Synthesizer - Brightness", gray_frame)
+
     if cv2.waitKey(1) & 0xFF == ord("q"):
         break
 
-# Clean up
 camera.release()
 cv2.destroyAllWindows()
 
-print("Camera feed stopped.")
+print("Brightness analysis stopped.")
