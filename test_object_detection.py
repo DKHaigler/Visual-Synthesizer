@@ -46,94 +46,103 @@ while True:
 
     display_frame = frame.copy()
 
+    largest_area = 0
+    largest_contour = None
+
     for contour in contours:
         area = cv2.contourArea(contour)
-
-        if area > 500:
-            object_detected = True
-            x, y, w, h = cv2.boundingRect(contour)
-
-            center_x = x + w // 2
-            center_y = y + h // 2
-
-            if previous_center is None:
-                previous_center = (center_x, center_y)
-
-            smoothed_x = int(
-                smoothing * center_x +
-                (1 - smoothing) * previous_center[0]
-            )
-
-            smoothed_y = int(
-                smoothing * center_y +
-                (1 - smoothing) * previous_center[1]
-            )
-
-            current_center = (smoothed_x, smoothed_y)
-
-            cv2.rectangle(
-                display_frame,
-                (x, y),
-                (x + w, y + h),
-                (0, 255, 0),
-                2
-            )
-
-            cv2.circle(
-                display_frame,
-                current_center,
-                5,
-                (255, 0, 0),
-                -1
-            )
-
+    
+        if area > largest_area:
+            largest_area = area
+            largest_contour = contour
+    
+    
+    if largest_contour is not None and largest_area > 500:
+        object_detected = True
+    
+        x, y, w, h = cv2.boundingRect(largest_contour)
+    
+        center_x = x + w // 2
+        center_y = y + h // 2
+    
+        if previous_center is None:
+            previous_center = (center_x, center_y)
+    
+        smoothed_x = int(
+            smoothing * center_x +
+            (1 - smoothing) * previous_center[0]
+        )
+    
+        smoothed_y = int(
+            smoothing * center_y +
+            (1 - smoothing) * previous_center[1]
+        )
+    
+        current_center = (smoothed_x, smoothed_y)
+    
+        cv2.rectangle(
+            display_frame,
+            (x, y),
+            (x + w, y + h),
+            (0, 255, 0),
+            2
+        )
+    
+        cv2.circle(
+            display_frame,
+            current_center,
+            5,
+            (255, 0, 0),
+            -1
+        )
+    
+        cv2.putText(
+            display_frame,
+            f"X: {center_x}, Y: {center_y}",
+            (x, y - 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.6,
+            (0, 255, 0),
+            2
+        )
+    
+        if previous_center is not None:
+            delta_x = smoothed_x - previous_center[0]
+            delta_y = smoothed_y - previous_center[1]
+    
+            direction_x = ""
+            direction_y = ""
+    
+            if delta_x > 5:
+                direction_x = "Right"
+            elif delta_x < -5:
+                direction_x = "Left"
+    
+            if delta_y > 5:
+                direction_y = "Down"
+            elif delta_y < -5:
+                direction_y = "Up"
+    
+            if direction_x and direction_y:
+                direction = f"{direction_y}-{direction_x}"
+            elif direction_x:
+                direction = direction_x
+            elif direction_y:
+                direction = direction_y
+            else:
+                direction = "Still"
+    
             cv2.putText(
                 display_frame,
-                f"X: {center_x}, Y: {center_y}",
-                (x, y - 30),
+                f"Direction: {direction}",
+                (20, 40),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.6,
-                (0, 255, 0),
+                0.8,
+                (0, 255, 255),
                 2
             )
-
-            if previous_center is not None:
-                delta_x = smoothed_x - previous_center[0]
-                delta_y = smoothed_y - previous_center[1]
-
-                direction_x = ""
-                direction_y = ""
-
-                if delta_x > 5:
-                    direction_x = "Right"
-                elif delta_x < -5:
-                    direction_x = "Left"
-
-                if delta_y > 5:
-                    direction_y = "Down"
-                elif delta_y < -5:
-                    direction_y = "Up"
-
-                if direction_x and direction_y:
-                    direction = f"{direction_y}-{direction_x}"
-                elif direction_x:
-                    direction = direction_x
-                elif direction_y:
-                    direction = direction_y
-                else:
-                    direction = "Still"
-
-                cv2.putText(
-                    display_frame,
-                    f"Direction: {direction}",
-                    (20, 40),
-                    cv2.FONT_HERSHEY_SIMPLEX,
-                    0.8,
-                    (0, 255, 255),
-                    2
-                )
-
-            previous_center = current_center
+    
+        previous_center = current_center
 
     if not object_detected:
         cv2.putText(
@@ -145,7 +154,7 @@ while True:
             (0, 0, 255),
             2
         )
-    
+
         previous_center = None
 
     cv2.imshow("Red Cup Direction Tracking", display_frame)
