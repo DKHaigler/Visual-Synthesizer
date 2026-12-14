@@ -8,13 +8,7 @@ if not camera.isOpened():
     print("Could not open camera.")
     exit()
 
-previous_center = None
-
-smoothing = 0.25
-
-object_detected = False
-
-print("Direction tracking started! Press Q to quit.")
+print("Visual detection started! Press Q to quit.")
 
 while True:
     success, frame = camera.read()
@@ -22,8 +16,6 @@ while True:
     if not success:
         print("Could not read frame.")
         break
-
-    object_detected = False
 
     hsv_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
 
@@ -38,6 +30,24 @@ while True:
 
     red_mask = cv2.bitwise_or(mask_1, mask_2)
 
+    red_pixels = cv2.countNonZero(red_mask)
+    total_pixels = red_mask.size
+    red_coverage = (red_pixels / total_pixels) * 100
+
+    height, width = red_mask.shape
+
+    third = width // 3
+
+    left_region = red_mask[:, :third]
+    center_region = red_mask[:, third:third * 2]
+    right_region = red_mask[:, third * 2:]
+
+    left_coverage = (cv2.countNonZero(left_region) / left_region.size) * 100
+
+    center_coverage = (cv2.countNonZero(center_region) / center_region.size) * 100
+    
+    right_coverage = (cv2.countNonZero(right_region) / right_region.size) * 100
+
     contours, _ = cv2.findContours(
         red_mask,
         cv2.RETR_EXTERNAL,
@@ -46,40 +56,22 @@ while True:
 
     display_frame = frame.copy()
 
-    largest_area = 0
-    largest_contour = None
+    detected_objects = []
 
     for contour in contours:
         area = cv2.contourArea(contour)
-    
-        if area > largest_area:
-            largest_area = area
-            largest_contour = contour
-    
-    
-    if largest_contour is not None and largest_area > 500:
-        object_detected = True
-    
-        x, y, w, h = cv2.boundingRect(largest_contour)
-    
-        center_x = x + w // 2
-        center_y = y + h // 2
-    
-        if previous_center is None:
-            previous_center = (center_x, center_y)
-    
-        smoothed_x = int(
-            smoothing * center_x +
-            (1 - smoothing) * previous_center[0]
-        )
-    
-        smoothed_y = int(
-            smoothing * center_y +
-            (1 - smoothing) * previous_center[1]
-        )
-    
-        current_center = (smoothed_x, smoothed_y)
-    
+
+        if area > 500:
+            x, y, w, h = cv2.boundingRect(contour)
+
+            detected_objects.append({
+                "area": area,
+                "box": (x, y, w, h)
+            })
+
+    for object_data in detected_objects:
+        x, y, w, h = object_data["box"]
+
         cv2.rectangle(
             display_frame,
             (x, y),
@@ -87,77 +79,60 @@ while True:
             (0, 255, 0),
             2
         )
-    
-        cv2.circle(
-            display_frame,
-            current_center,
-            5,
-            (255, 0, 0),
-            -1
-        )
-    
-        cv2.putText(
-            display_frame,
-            f"X: {center_x}, Y: {center_y}",
-            (x, y - 30),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.6,
-            (0, 255, 0),
-            2
-        )
-    
-        if previous_center is not None:
-            delta_x = smoothed_x - previous_center[0]
-            delta_y = smoothed_y - previous_center[1]
-    
-            direction_x = ""
-            direction_y = ""
-    
-            if delta_x > 5:
-                direction_x = "Right"
-            elif delta_x < -5:
-                direction_x = "Left"
-    
-            if delta_y > 5:
-                direction_y = "Down"
-            elif delta_y < -5:
-                direction_y = "Up"
-    
-            if direction_x and direction_y:
-                direction = f"{direction_y}-{direction_x}"
-            elif direction_x:
-                direction = direction_x
-            elif direction_y:
-                direction = direction_y
-            else:
-                direction = "Still"
-    
-            cv2.putText(
-                display_frame,
-                f"Direction: {direction}",
-                (20, 40),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 255, 255),
-                2
-            )
-    
-        previous_center = current_center
 
-    if not object_detected:
-        cv2.putText(
-            display_frame,
-            "Object Lost",
-            (20, 40),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.8,
-            (0, 0, 255),
-            2
-        )
+    object_count = len(detected_objects)
 
-        previous_center = None
+    cv2.putText(
+        display_frame,
+        f"Objects: {object_count}",
+        (20, 40),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.8,
+        (0, 255, 255),
+        2
+    )
 
-    cv2.imshow("Red Cup Direction Tracking", display_frame)
+    cv2.putText(
+        display_frame,
+        f"Red Coverage: {red_coverage:.2f}%",
+        (20, 75),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.8,
+        (0, 255, 255),
+        2
+    )
+
+    cv2.putText(
+        display_frame,
+        f"Left: {left_coverage:.2f}%",
+        (20, 110),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (0, 255, 255),
+        2
+    )
+    
+    cv2.putText(
+        display_frame,
+        f"Center: {center_coverage:.2f}%",
+        (20, 145),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (0, 255, 255),
+        2
+    )
+    
+    cv2.putText(
+        display_frame,
+        f"Right: {right_coverage:.2f}%",
+        (20, 180),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.7,
+        (0, 255, 255),
+        2
+    )
+
+    cv2.imshow("Visual Detection", display_frame)
     cv2.imshow("Red Mask", red_mask)
 
     if cv2.waitKey(1) & 0xFF == ord("q"):
@@ -166,4 +141,4 @@ while True:
 camera.release()
 cv2.destroyAllWindows()
 
-print("Direction tracking stopped.")
+print("Visual detection stopped.")
