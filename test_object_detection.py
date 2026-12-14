@@ -12,6 +12,8 @@ previous_center = None
 
 smoothing = 0.25
 
+object_detected = False
+
 print("Direction tracking started! Press Q to quit.")
 
 while True:
@@ -20,6 +22,8 @@ while True:
     if not success:
         print("Could not read frame.")
         break
+
+    object_detected = False
 
     hsv_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
 
@@ -46,6 +50,7 @@ while True:
         area = cv2.contourArea(contour)
 
         if area > 500:
+            object_detected = True
             x, y, w, h = cv2.boundingRect(contour)
 
             center_x = x + w // 2
@@ -129,6 +134,19 @@ while True:
                 )
 
             previous_center = current_center
+
+    if not object_detected:
+        cv2.putText(
+            display_frame,
+            "Object Lost",
+            (20, 40),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.8,
+            (0, 0, 255),
+            2
+        )
+    
+        previous_center = None
 
     cv2.imshow("Red Cup Direction Tracking", display_frame)
     cv2.imshow("Red Mask", red_mask)
