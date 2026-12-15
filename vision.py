@@ -67,39 +67,43 @@ class VisionSystem:
 
         self.previous_frame = gray.copy()
 
-        hsv_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+        rgb_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
-        lower_red_1 = np.array([0, 150, 100])
-        upper_red_1 = np.array([10, 255, 255])
+        red_channel = rgb_frame[:, :, 0]
+        green_channel = rgb_frame[:, :, 1]
+        blue_channel = rgb_frame[:, :, 2]
 
-        lower_red_2 = np.array([170, 150, 100])
-        upper_red_2 = np.array([180, 255, 255])
-
-        mask_1 = cv2.inRange(hsv_frame, lower_red_1, upper_red_1)
-        mask_2 = cv2.inRange(hsv_frame, lower_red_2, upper_red_2)
-
-        red_mask = cv2.bitwise_or(mask_1, mask_2)
-
-        height, width = red_mask.shape
-        third = width // 3
-
-        left_region = red_mask[:, :third]
-        center_region = red_mask[:, third:third * 2]
-        right_region = red_mask[:, third * 2:]
-
-        color_coverage = {
-            "overall": (cv2.countNonZero(red_mask) / red_mask.size) * 100,
-            "left": (cv2.countNonZero(left_region) / left_region.size) * 100,
-            "center": (cv2.countNonZero(center_region) / center_region.size) * 100,
-            "right": (cv2.countNonZero(right_region) / right_region.size) * 100
+        rgb_intensity = {
+            "red": np.mean(red_channel),
+            "green": np.mean(green_channel),
+            "blue": np.mean(blue_channel)
         }
+
+        height, width = rgb_frame.shape[:2]
+        third = width // 3
+        
+        regions = {
+            "left": rgb_frame[:, :third],
+            "center": rgb_frame[:, third:third * 2],
+            "right": rgb_frame[:, third * 2:]
+        }
+        
+        regional_rgb = {}
+        
+        for name, region in regions.items():
+            regional_rgb[name] = {
+                "red": np.mean(region[:, :, 0]),
+                "green": np.mean(region[:, :, 1]),
+                "blue": np.mean(region[:, :, 2])
+            }
 
         visual_data = {
             "brightness": brightness,
             "regional_brightness": regional_brightness,
             "motion": motion,
             "regional_motion": regional_motion,
-            "color_coverage": color_coverage
+            "rgb_intensity": rgb_intensity,
+            "regional_rgb": regional_rgb
         }
 
         return visual_data, frame
