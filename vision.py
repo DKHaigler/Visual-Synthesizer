@@ -97,13 +97,63 @@ class VisionSystem:
                 "blue": np.mean(region[:, :, 2])
             }
 
+        hsv_frame = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+
+        saturation_channel = hsv_frame[:, :, 1]
+        
+        saturation = float(np.mean(saturation_channel))
+        
+        regional_saturation = {}
+        
+        for name, region in regions.items():
+            hsv_region = cv2.cvtColor(region, cv2.COLOR_RGB2HSV)
+            regional_saturation[name] = float(np.mean(hsv_region[:, :, 1]))
+
+        def calculate_hue_distribution(hsv_region):
+            hue = hsv_region[:, :, 0]
+            saturation = hsv_region[:, :, 1]
+        
+            # Ignore pixels with very little color saturation.
+            valid_hue = hue[saturation > 30]
+        
+            if valid_hue.size == 0:
+                return [0.0] * 12
+        
+            histogram, _ = np.histogram(
+                valid_hue,
+                bins=12,
+                range=(0, 180)
+            )
+        
+            percentages = histogram / histogram.sum() * 100
+        
+            return [float(value) for value in percentages]
+        
+        
+        hue_distribution = calculate_hue_distribution(hsv_frame)
+        
+        hsv_regions = {
+            "left": hsv_frame[:, :third],
+            "center": hsv_frame[:, third:third * 2],
+            "right": hsv_frame[:, third * 2:]
+        }
+        
+        regional_hue = {}
+        
+        for name, region in hsv_regions.items():
+            regional_hue[name] = calculate_hue_distribution(region)
+
         visual_data = {
             "brightness": brightness,
             "regional_brightness": regional_brightness,
             "motion": motion,
             "regional_motion": regional_motion,
             "rgb_intensity": rgb_intensity,
-            "regional_rgb": regional_rgb
+            "regional_rgb": regional_rgb,
+            "saturation": saturation,
+            "regional_saturation": regional_saturation,
+            "hue_distribution": hue_distribution,
+            "regional_hue": regional_hue
         }
 
         return visual_data, frame
