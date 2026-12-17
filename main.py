@@ -1,13 +1,14 @@
 
 import cv2
-import numpy as np
 
 from vision import VisionSystem
 from sound_engine.first_sound import SoundEngine
+from visual_audio_mapper import VisualAudioMapper
 
 
 vision = VisionSystem()
 engine = SoundEngine()
+mapper = VisualAudioMapper()
 
 
 try:
@@ -19,48 +20,21 @@ try:
 
     while True:
 
+        # Get visual information
         visual_data, frame = vision.get_visual_data()
 
-        # Get color measurements
-        hue_distribution = visual_data["hue_distribution"]
-        saturation = visual_data["saturation"]
-        rgb = visual_data["rgb_intensity"]
+        # Translate visual information into audio parameters
+        audio_parameters = mapper.process(visual_data)
 
-        # Find the dominant hue
-        if sum(hue_distribution) > 0:
-            dominant_hue = int(np.argmax(hue_distribution))
+        # Send parameters to the sound engine
+        engine.set_frequency(audio_parameters["frequency"])
+        engine.set_volume(audio_parameters["volume"])
+        engine.set_pan(audio_parameters["pan"])
 
-            frequency = np.interp(
-                dominant_hue,
-                [0, 11],
-                [110, 880]
-            )
-        else:
-            frequency = 440
-
-        # Saturation controls volume
-        volume = np.interp(
-            saturation,
-            [0, 255],
-            [0.05, 0.8]
-        )
-
-        # Red and blue intensity control stereo position
-        pan = np.clip(
-            (rgb["red"] - rgb["blue"]) / 255,
-            -1,
-            1
-        )
-
-        # Update sound engine
-        engine.set_frequency(frequency)
-        engine.set_volume(volume)
-        engine.set_pan(pan)
-
-        # Display current sound settings
+        # Display current audio parameters
         cv2.putText(
             frame,
-            f"Frequency: {frequency:.1f} Hz",
+            f"Frequency: {audio_parameters['frequency']:.1f} Hz",
             (20, 35),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.7,
@@ -70,7 +44,7 @@ try:
 
         cv2.putText(
             frame,
-            f"Volume: {volume:.2f}",
+            f"Volume: {audio_parameters['volume']:.2f}",
             (20, 70),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.7,
@@ -80,7 +54,7 @@ try:
 
         cv2.putText(
             frame,
-            f"Pan: {pan:.2f}",
+            f"Pan: {audio_parameters['pan']:.2f}",
             (20, 105),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.7,

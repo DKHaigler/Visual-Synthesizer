@@ -12,10 +12,15 @@ class SoundEngine:
         self.volume = 0.5
         self.pan = 0.0
 
+        self.target_frequency = 440.0
+        self.target_volume = 0.5
+        self.target_pan = 0.0
+
         self.phase = 0.0
         self.sample_position = 0
         self.fade_samples = sample_rate
 
+        self.smoothing = 0.002
         self.stream = None
 
     def start(self):
@@ -36,55 +41,65 @@ class SoundEngine:
         print("Sound engine started.")
 
     def set_frequency(self, frequency):
-        if not 0 < frequency <= self.sample_rate / 2:
-            raise ValueError("Invalid frequency.")
-
-        self.frequency = float(frequency)
+        if 0 < frequency <= self.sample_rate / 2:
+            self.target_frequency = float(frequency)
 
     def set_volume(self, volume):
-        if not 0 <= volume <= 1:
-            raise ValueError("Volume must be between 0 and 1.")
-
-        self.volume = float(volume)
+        if 0 <= volume <= 1:
+            self.target_volume = float(volume)
 
     def set_pan(self, pan):
-        if not -1 <= pan <= 1:
-            raise ValueError("Pan must be between -1 and 1.")
-
-        self.pan = float(pan)
+        if -1 <= pan <= 1:
+            self.target_pan = float(pan)
 
     def _audio_callback(self, outdata, frames, time_info, status):
 
-        positions = np.arange(frames)
-
-        phase_steps = (
-            2 * np.pi * self.frequency / self.sample_rate
+        # Smooth parameter transitions
+        smoothing_curve = 1 - np.exp(
+            -np.arange(1, frames + 1) * self.smoothing
         )
 
-        audio = self.volume * np.sin(
-            self.phase + phase_steps * positions
-        )
+        frequency = self.frequency + (
+            self.target_frequency - self.frequency
+        ) * smoothing_curve
+
+        volume = self.volume + (
+            self.target_volume - self.volume
+        ) * smoothing_curve
+
+        pan = self.pan + (
+            self.target_pan - self.pan
+        ) * smoothing_curve
+
+        # Generate audio using smoothed frequency
+        phase_steps = 2 * np.pi * frequency / self.sample_rate
+
+        phases = self.phase + np.cumsum(phase_steps) - phase_steps
+
+        audio = volume * np.sin(phases)
 
         # Initial fade-in
         if self.sample_position < self.fade_samples:
             envelope = np.clip(
-                (self.sample_position + positions) / self.fade_samples,
+                (self.sample_position + np.arange(frames)) / self.fade_samples,
                 0,
                 1
             )
             audio *= envelope
 
         # Stereo panning
-        left_gain = np.sqrt((1 - self.pan) / 2)
-        right_gain = np.sqrt((1 + self.pan) / 2)
+        left_gain = np.sqrt((1 - pan) / 2)
+        right_gain = np.sqrt((1 + pan) / 2)
 
         outdata[:, 0] = audio * left_gain
         outdata[:, 1] = audio * right_gain
 
-        # Preserve waveform phase between chunks
-        self.phase = (
-            self.phase + phase_steps * frames
-        ) % (2 * np.pi)
+        # Update engine state
+        self.phase = (self.phase + np.sum(phase_steps)) % (2 * np.pi)
+
+        self.frequency = frequency[-1]
+        self.volume = volume[-1]
+        self.pan = pan[-1]
 
         self.sample_position += frames
 
@@ -95,27 +110,3 @@ class SoundEngine:
             self.stream = None
 
         print("Sound engine stopped.")
-
-
-if __name__ == "__main__":
-
-    import time
-
-    engine = SoundEngine()
-
-    try:
-        engine.start()
-
-        time.sleep(2)
-        engine.set_pan(-1)
-
-        time.sleep(2)
-        engine.set_pan(1)
-
-        time.sleep(2)
-        engine.set_frequency(880)
-
-        time.sleep(2)
-
-    finally:
-        engine.stop()
