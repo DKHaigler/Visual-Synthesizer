@@ -30,6 +30,7 @@ try:
         engine.set_frequency(audio_parameters["frequency"])
         engine.set_volume(audio_parameters["volume"])
         engine.set_pan(audio_parameters["pan"])
+        engine.set_waveform(audio_parameters["waveform"])
 
         # Display current audio parameters
         cv2.putText(
@@ -56,6 +57,16 @@ try:
             frame,
             f"Pan: {audio_parameters['pan']:.2f}",
             (20, 105),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.7,
+            (0, 255, 0),
+            2
+        )
+
+        cv2.putText(
+            frame,
+            f"Waveform: {audio_parameters['waveform']}",
+            (20, 140),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.7,
             (0, 255, 0),
