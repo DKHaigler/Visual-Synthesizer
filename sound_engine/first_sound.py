@@ -33,6 +33,9 @@ class SoundEngine:
                 "target_volume": 0.0,
                 "pan": pan,
                 "target_pan": pan,
+                "cutoff": 9000.0,
+                "target_cutoff": 9000.0,
+                "filter_state": 0.0,
                 "gate": False,
                 "gate_level": 0.0,
                 "phase": 0.0
@@ -55,6 +58,7 @@ class SoundEngine:
         for voice in self.voices.values():
             voice["phase"] = 0.0
             voice["gate_level"] = 0.0
+            voice["filter_state"] = 0.0
 
         self.stream = sd.OutputStream(
             samplerate=self.sample_rate,
@@ -78,6 +82,7 @@ class SoundEngine:
             volume = parameters["volume"]
             pan = parameters["pan"]
             gate = parameters["gate"]
+            cutoff = parameters["cutoff"]
 
             if 0 < frequency <= self.sample_rate / 2:
                 voice["target_frequency"] = float(frequency)
@@ -87,6 +92,9 @@ class SoundEngine:
 
             if -1 <= pan <= 1:
                 voice["target_pan"] = float(pan)
+
+            if 20 <= cutoff <= self.sample_rate / 2:
+                voice["target_cutoff"] = float(cutoff)
 
             voice["gate"] = bool(gate)
 
@@ -121,6 +129,31 @@ class SoundEngine:
             cycle = np.mod(phases, 2 * np.pi) / (2 * np.pi)
             return 1 - 4 * np.abs(cycle - 0.5)
 
+    def _apply_low_pass_filter(self, audio, cutoff, voice):
+        """
+        Apply a smoothed one-pole low-pass filter.
+        Each voice maintains its own filter state.
+        """
+
+        filtered_audio = np.empty_like(audio)
+
+        filter_state = voice["filter_state"]
+
+        for i in range(len(audio)):
+            coefficient = 1 - np.exp(
+                -2 * np.pi * cutoff[i] / self.sample_rate
+            )
+
+            filter_state += coefficient * (
+                audio[i] - filter_state
+            )
+
+            filtered_audio[i] = filter_state
+
+        voice["filter_state"] = filter_state
+
+        return filtered_audio
+
     def _audio_callback(self, outdata, frames, time_info, status):
 
         smoothing_curve = 1 - np.exp(
@@ -129,7 +162,6 @@ class SoundEngine:
 
         stereo_mix = np.zeros((frames, 2), dtype=np.float64)
 
-        # Generate each independent voice
         for voice in self.voices.values():
 
             # Smooth individual voice parameters
@@ -145,7 +177,11 @@ class SoundEngine:
                 voice["target_pan"] - voice["pan"]
             ) * smoothing_curve
 
-            # Generate this voice's oscillator
+            cutoff = voice["cutoff"] + (
+                voice["target_cutoff"] - voice["cutoff"]
+            ) * smoothing_curve
+
+            # Generate oscillator
             phase_steps = (
                 2 * np.pi * frequency / self.sample_rate
             )
@@ -161,7 +197,7 @@ class SoundEngine:
                 self.waveform
             )
 
-            # Crossfade when changing waveform
+            # Crossfade waveform changes
             if self.transition_position < self.transition_samples:
 
                 old_audio = self._generate_waveform(
@@ -205,6 +241,14 @@ class SoundEngine:
             voice["gate_level"] = gate_envelope[-1]
 
             audio *= gate_envelope
+
+            # Apply independent low-pass filter
+            audio = self._apply_low_pass_filter(
+                audio,
+                cutoff,
+                voice
+            )
+
             audio *= volume
 
             # Independent stereo positioning
@@ -214,7 +258,7 @@ class SoundEngine:
             stereo_mix[:, 0] += audio * left_gain
             stereo_mix[:, 1] += audio * right_gain
 
-            # Preserve this voice's state
+            # Preserve individual voice states
             voice["phase"] = (
                 voice["phase"] + np.sum(phase_steps)
             ) % (2 * np.pi)
@@ -222,8 +266,9 @@ class SoundEngine:
             voice["frequency"] = frequency[-1]
             voice["volume"] = volume[-1]
             voice["pan"] = pan[-1]
+            voice["cutoff"] = cutoff[-1]
 
-        # Advance the shared waveform transition once per callback
+        # Advance shared waveform transition
         self.transition_position = min(
             self.transition_position + frames,
             self.transition_samples
@@ -242,7 +287,7 @@ class SoundEngine:
 
             stereo_mix *= startup_envelope[:, np.newaxis]
 
-        # Mix headroom and final clipping protection
+        # Mix headroom and clipping protection
         stereo_mix *= self.mix_gain
         stereo_mix = np.clip(stereo_mix, -1.0, 1.0)
 

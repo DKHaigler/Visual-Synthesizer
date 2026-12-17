@@ -3,13 +3,53 @@ import numpy as np
 
 
 class VisualAudioMapper:
+
+    def __init__(self):
+        self.min_frequency = 110
+        self.max_frequency = 880
+
+        self.min_volume = 0.05
+        self.max_volume = 0.8
+
+        self.waveforms = ["sine", "triangle", "square", "sawtooth"]
+
+        self.current_waveform = "sine"
+        self.pending_waveform = None
+        self.waveform_stability_count = 0
+        self.waveform_stability_threshold = 8
+
+        self.motion_gate = False
+        self.gate_on_threshold = 3.0
+        self.gate_off_threshold = 1.5
+
+        self.scales = {
+            "chromatic": list(range(12)),
+            "major": [0, 2, 4, 5, 7, 9, 11],
+            "minor": [0, 2, 3, 5, 7, 8, 10]
+        }
+
+        self.current_scale = "chromatic"
+        self.root_note = 0
+
+        self.note_names = [
+            "C", "C#", "D", "D#", "E", "F",
+            "F#", "G", "G#", "A", "A#", "B"
+        ]
+
+        self.regions = ["left", "center", "right"]
+
+        self.region_gates = {
+            "left": False,
+            "center": False,
+            "right": False
+        }
+
     def quantize_frequency(self, frequency):
 
         midi_note = 69 + 12 * np.log2(frequency / 440)
 
         allowed_notes = self.scales[self.current_scale]
 
-        # Search nearby notes for the closest note in the selected scale
         candidates = range(
             int(np.floor(midi_note)) - 12,
             int(np.floor(midi_note)) + 14
@@ -29,7 +69,6 @@ class VisualAudioMapper:
             440 * (2 ** ((closest_note - 69) / 12))
         )
 
-    
     def process_region(self, region, visual_data):
 
         # Get this region's visual measurements
@@ -98,58 +137,30 @@ class VisualAudioMapper:
             "right": 0.8
         }
 
+        # FILTER: Independent regional brightness and saturation
+        normalized_brightness = np.clip(brightness / 255, 0, 1)
+
+        filter_position = (
+            normalized_brightness * 0.8 +
+            normalized_saturation * 0.2
+        )
+
+        cutoff = np.interp(
+            filter_position,
+            [0, 1],
+            [300, 9000]
+        )
+
         return {
             "frequency": frequency,
             "volume": float(volume),
             "pan": pan_positions[region],
-            "gate": self.region_gates[region]
+            "gate": self.region_gates[region],
+            "cutoff": float(cutoff)
         }
-
-
-    def __init__(self):
-        self.min_frequency = 110
-        self.max_frequency = 880
-
-        self.min_volume = 0.05
-        self.max_volume = 0.8
-
-        self.waveforms = ["sine", "triangle", "square", "sawtooth"]
-
-        self.current_waveform = "sine"
-        self.pending_waveform = None
-        self.waveform_stability_count = 0
-        self.waveform_stability_threshold = 8
-
-        self.motion_gate = False
-        self.gate_on_threshold = 3.0
-        self.gate_off_threshold = 1.5
-
-        self.scales = {
-            "chromatic": list(range(12)),
-            "major": [0, 2, 4, 5, 7, 9, 11],
-            "minor": [0, 2, 3, 5, 7, 8, 10]
-        }
-
-        self.current_scale = "chromatic"
-        self.root_note = 0
-
-        self.note_names = [
-            "C", "C#", "D", "D#", "E", "F",
-            "F#", "G", "G#", "A", "A#", "B"
-        ]
-
-        self.regions = ["left", "center", "right"]
-
-        self.region_gates = {
-            "left": False,
-            "center": False,
-            "right": False
-        }
-
-        self.gate_on_threshold = 3.0
-        self.gate_off_threshold = 1.5
 
     def set_scale(self, scale):
+
         if scale not in self.scales:
             raise ValueError(
                 f"Unknown scale. Choose from: {list(self.scales)}"
@@ -158,6 +169,7 @@ class VisualAudioMapper:
         self.current_scale = scale
 
     def set_root_note(self, root_note):
+
         self.root_note = root_note % 12
 
     def process(self, visual_data):
@@ -175,6 +187,7 @@ class VisualAudioMapper:
         regional_saturation = visual_data["regional_saturation"]
         regional_hue = visual_data["regional_hue"]
 
+        # PROCESS THREE INDEPENDENT REGIONAL VOICES
         voices = {
             region: self.process_region(region, visual_data)
             for region in self.regions
@@ -235,7 +248,7 @@ class VisualAudioMapper:
 
         frequency = self.quantize_frequency(frequency)
 
-        # VOLUME: Saturation and motion
+        # VOLUME: Overall saturation and motion
         normalized_saturation = np.clip(saturation / 255, 0, 1)
         normalized_motion = np.clip(motion / 15, 0, 1)
 
@@ -283,7 +296,6 @@ class VisualAudioMapper:
         # WAVEFORM: Hue selects base waveform
         hue_group = min(global_hue // 3, 3)
 
-        # Motion shifts toward more complex waveforms
         if motion >= 15:
             motion_shift = 2
         elif motion >= 5:
@@ -294,7 +306,7 @@ class VisualAudioMapper:
         waveform_index = min(hue_group + motion_shift, 3)
         candidate_waveform = self.waveforms[waveform_index]
 
-        # MOTION GATE: Movement starts and stops notes
+        # GLOBAL MOTION GATE
         if not self.motion_gate and motion >= self.gate_on_threshold:
             self.motion_gate = True
 
@@ -303,7 +315,7 @@ class VisualAudioMapper:
 
         gate = self.motion_gate
 
-        # Require consistent input before changing waveform
+        # WAVEFORM STABILITY
         if candidate_waveform == self.current_waveform:
             self.pending_waveform = None
             self.waveform_stability_count = 0
@@ -321,11 +333,28 @@ class VisualAudioMapper:
             self.waveform_stability_count = 0
 
         waveform = self.current_waveform
+
+        # GLOBAL FILTER: Preserve existing overall cutoff output
+        normalized_brightness = np.clip(brightness / 255, 0, 1)
+        normalized_saturation = np.clip(saturation / 255, 0, 1)
+
+        filter_position = (
+            normalized_brightness * 0.8 +
+            normalized_saturation * 0.2
+        )
+
+        cutoff = np.interp(
+            filter_position,
+            [0, 1],
+            [300, 9000]
+        )
+
         return {
             "frequency": frequency,
             "volume": float(volume),
             "pan": pan,
             "waveform": waveform,
             "gate": gate,
-            "voices": voices
+            "voices": voices,
+            "cutoff": float(cutoff)
         }

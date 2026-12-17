@@ -26,17 +26,7 @@ try:
         # Translate visual information into audio parameters
         audio_parameters = mapper.process(visual_data)
 
-        voices = audio_parameters["voices"]
-
-        for region, voice in voices.items():
-            print(
-                f"{region.upper()} | "
-                f"Frequency: {voice['frequency']:.1f} Hz | "
-                f"Volume: {voice['volume']:.2f} | "
-                f"Gate: {voice['gate']}"
-            )
-
-        # Send parameters to the sound engine
+        # Send all three regional voices to the sound engine
         engine.set_voices(audio_parameters["voices"])
         engine.set_waveform(audio_parameters["waveform"])
 
@@ -110,15 +100,15 @@ try:
 
         if key == ord("q"):
             break
-        
+
         elif key == ord("1"):
             mapper.set_scale("chromatic")
             print("Scale: Chromatic")
-        
+
         elif key == ord("2"):
             mapper.set_scale("major")
             print("Scale: C Major")
-        
+
         elif key == ord("3"):
             mapper.set_scale("minor")
             print("Scale: A Minor")

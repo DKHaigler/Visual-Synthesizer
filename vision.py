@@ -9,7 +9,7 @@ class VisionSystem:
         self.previous_frame = None
 
     def start(self):
-        self.camera = cv2.VideoCapture(0, cv2.CAP_AVFOUNDATION)
+        self.camera = cv2.VideoCapture(1, cv2.CAP_AVFOUNDATION)
 
         if not self.camera.isOpened():
             raise RuntimeError("Could not open camera.")
