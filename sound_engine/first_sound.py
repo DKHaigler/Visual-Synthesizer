@@ -8,24 +8,41 @@ class SoundEngine:
     def __init__(self, sample_rate=44100):
         self.sample_rate = sample_rate
 
-        self.frequency = 440.0
-        self.volume = 0.5
-        self.pan = 0.0
         self.waveform = "sine"
-
         self.previous_waveform = "sine"
-
-        self.target_frequency = 440.0
-        self.target_volume = 0.5
-        self.target_pan = 0.0
-
-        self.phase = 0.0
-        self.sample_position = 0
-        self.fade_samples = sample_rate
 
         self.smoothing = 0.002
         self.transition_samples = int(sample_rate * 0.1)
         self.transition_position = self.transition_samples
+
+        self.fade_samples = sample_rate
+        self.sample_position = 0
+
+        self.attack_samples = int(sample_rate * 0.025)
+        self.release_samples = int(sample_rate * 0.25)
+
+        self.mix_gain = 0.65
+
+        self.regions = ["left", "center", "right"]
+
+        self.voices = {
+            region: {
+                "frequency": 440.0,
+                "target_frequency": 440.0,
+                "volume": 0.0,
+                "target_volume": 0.0,
+                "pan": pan,
+                "target_pan": pan,
+                "gate": False,
+                "gate_level": 0.0,
+                "phase": 0.0
+            }
+            for region, pan in {
+                "left": -0.8,
+                "center": 0.0,
+                "right": 0.8
+            }.items()
+        }
 
         self.stream = None
 
@@ -33,8 +50,11 @@ class SoundEngine:
         if self.stream is not None:
             return
 
-        self.phase = 0.0
         self.sample_position = 0
+
+        for voice in self.voices.values():
+            voice["phase"] = 0.0
+            voice["gate_level"] = 0.0
 
         self.stream = sd.OutputStream(
             samplerate=self.sample_rate,
@@ -44,19 +64,31 @@ class SoundEngine:
         )
 
         self.stream.start()
-        print("Sound engine started.")
+        print("Polyphonic sound engine started.")
 
-    def set_frequency(self, frequency):
-        if 0 < frequency <= self.sample_rate / 2:
-            self.target_frequency = float(frequency)
+    def set_voices(self, voices):
+        for region, parameters in voices.items():
 
-    def set_volume(self, volume):
-        if 0 <= volume <= 1:
-            self.target_volume = float(volume)
+            if region not in self.voices:
+                continue
 
-    def set_pan(self, pan):
-        if -1 <= pan <= 1:
-            self.target_pan = float(pan)
+            voice = self.voices[region]
+
+            frequency = parameters["frequency"]
+            volume = parameters["volume"]
+            pan = parameters["pan"]
+            gate = parameters["gate"]
+
+            if 0 < frequency <= self.sample_rate / 2:
+                voice["target_frequency"] = float(frequency)
+
+            if 0 <= volume <= 1:
+                voice["target_volume"] = float(volume)
+
+            if -1 <= pan <= 1:
+                voice["target_pan"] = float(pan)
+
+            voice["gate"] = bool(gate)
 
     def set_waveform(self, waveform):
         available = ["sine", "square", "sawtooth", "triangle"]
@@ -91,94 +123,130 @@ class SoundEngine:
 
     def _audio_callback(self, outdata, frames, time_info, status):
 
-        # Smooth parameter transitions
         smoothing_curve = 1 - np.exp(
             -np.arange(1, frames + 1) * self.smoothing
         )
 
-        frequency = self.frequency + (
-            self.target_frequency - self.frequency
-        ) * smoothing_curve
+        stereo_mix = np.zeros((frames, 2), dtype=np.float64)
 
-        volume = self.volume + (
-            self.target_volume - self.volume
-        ) * smoothing_curve
+        # Generate each independent voice
+        for voice in self.voices.values():
 
-        pan = self.pan + (
-            self.target_pan - self.pan
-        ) * smoothing_curve
+            # Smooth individual voice parameters
+            frequency = voice["frequency"] + (
+                voice["target_frequency"] - voice["frequency"]
+            ) * smoothing_curve
 
-        # Generate phase positions
-        phase_steps = 2 * np.pi * frequency / self.sample_rate
+            volume = voice["volume"] + (
+                voice["target_volume"] - voice["volume"]
+            ) * smoothing_curve
 
-        phases = (
-            self.phase + np.cumsum(phase_steps) - phase_steps
-        )
+            pan = voice["pan"] + (
+                voice["target_pan"] - voice["pan"]
+            ) * smoothing_curve
 
-        # Generate and crossfade waveforms
-        new_audio = self._generate_waveform(
-            phases,
-            self.waveform
-        )
+            # Generate this voice's oscillator
+            phase_steps = (
+                2 * np.pi * frequency / self.sample_rate
+            )
 
-        if self.transition_position < self.transition_samples:
+            phases = (
+                voice["phase"]
+                + np.cumsum(phase_steps)
+                - phase_steps
+            )
 
-            old_audio = self._generate_waveform(
+            new_audio = self._generate_waveform(
                 phases,
-                self.previous_waveform
+                self.waveform
             )
 
-            transition_curve = np.clip(
-                (
-                    self.transition_position +
-                    np.arange(frames)
-                ) / self.transition_samples,
-                0,
-                1
+            # Crossfade when changing waveform
+            if self.transition_position < self.transition_samples:
+
+                old_audio = self._generate_waveform(
+                    phases,
+                    self.previous_waveform
+                )
+
+                transition_curve = np.clip(
+                    (
+                        self.transition_position
+                        + np.arange(frames)
+                    ) / self.transition_samples,
+                    0,
+                    1
+                )
+
+                audio = (
+                    old_audio * (1 - transition_curve)
+                    + new_audio * transition_curve
+                )
+
+            else:
+                audio = new_audio
+
+            # Independent attack and release envelope
+            target_gate = 1.0 if voice["gate"] else 0.0
+
+            if target_gate > voice["gate_level"]:
+                envelope_samples = self.attack_samples
+            else:
+                envelope_samples = self.release_samples
+
+            envelope_curve = 1 - np.exp(
+                -np.arange(1, frames + 1) / envelope_samples
             )
 
-            audio = (
-                old_audio * (1 - transition_curve) +
-                new_audio * transition_curve
-            )
+            gate_envelope = voice["gate_level"] + (
+                target_gate - voice["gate_level"]
+            ) * envelope_curve
 
-            self.transition_position = min(
-                self.transition_position + frames,
-                self.transition_samples
-            )
+            voice["gate_level"] = gate_envelope[-1]
 
-        else:
-            audio = new_audio
+            audio *= gate_envelope
+            audio *= volume
 
-        # Apply volume
-        audio *= volume
+            # Independent stereo positioning
+            left_gain = np.sqrt((1 - pan) / 2)
+            right_gain = np.sqrt((1 + pan) / 2)
 
-        # Initial fade-in
+            stereo_mix[:, 0] += audio * left_gain
+            stereo_mix[:, 1] += audio * right_gain
+
+            # Preserve this voice's state
+            voice["phase"] = (
+                voice["phase"] + np.sum(phase_steps)
+            ) % (2 * np.pi)
+
+            voice["frequency"] = frequency[-1]
+            voice["volume"] = volume[-1]
+            voice["pan"] = pan[-1]
+
+        # Advance the shared waveform transition once per callback
+        self.transition_position = min(
+            self.transition_position + frames,
+            self.transition_samples
+        )
+
+        # Overall startup fade
         if self.sample_position < self.fade_samples:
-            envelope = np.clip(
-                (self.sample_position + np.arange(frames))
-                / self.fade_samples,
+
+            startup_envelope = np.clip(
+                (
+                    self.sample_position + np.arange(frames)
+                ) / self.fade_samples,
                 0,
                 1
             )
 
-            audio *= envelope
+            stereo_mix *= startup_envelope[:, np.newaxis]
 
-        # Stereo panning
-        left_gain = np.sqrt((1 - pan) / 2)
-        right_gain = np.sqrt((1 + pan) / 2)
+        # Mix headroom and final clipping protection
+        stereo_mix *= self.mix_gain
+        stereo_mix = np.clip(stereo_mix, -1.0, 1.0)
 
-        outdata[:, 0] = audio * left_gain
-        outdata[:, 1] = audio * right_gain
-
-        # Preserve phase and parameter states
-        self.phase = (
-            self.phase + np.sum(phase_steps)
-        ) % (2 * np.pi)
-
-        self.frequency = frequency[-1]
-        self.volume = volume[-1]
-        self.pan = pan[-1]
+        outdata[:] = stereo_mix.astype(np.float32)
 
         self.sample_position += frames
 
@@ -187,23 +255,3 @@ class SoundEngine:
             self.stream.stop()
             self.stream.close()
             self.stream = None
-
-
-if __name__ == "__main__":
-
-    import time
-
-    engine = SoundEngine()
-
-    try:
-        engine.start()
-
-        waveforms = ["sine", "square", "sawtooth", "triangle"]
-
-        for waveform in waveforms:
-            print(f"Playing {waveform} waveform")
-            engine.set_waveform(waveform)
-            time.sleep(3)
-
-    finally:
-        engine.stop()
