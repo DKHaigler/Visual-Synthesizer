@@ -13,6 +13,11 @@ class VisualAudioMapper:
 
         self.waveforms = ["sine", "triangle", "square", "sawtooth"]
 
+        self.current_waveform = "sine"
+        self.pending_waveform = None
+        self.waveform_stability_count = 0
+        self.waveform_stability_threshold = 8
+
     def process(self, visual_data):
 
         brightness = visual_data["brightness"]
@@ -138,8 +143,26 @@ class VisualAudioMapper:
             motion_shift = 0
 
         waveform_index = min(hue_group + motion_shift, 3)
-        waveform = self.waveforms[waveform_index]
+        candidate_waveform = self.waveforms[waveform_index]
 
+        # Require consistent input before changing waveform
+        if candidate_waveform == self.current_waveform:
+            self.pending_waveform = None
+            self.waveform_stability_count = 0
+
+        elif candidate_waveform == self.pending_waveform:
+            self.waveform_stability_count += 1
+
+        else:
+            self.pending_waveform = candidate_waveform
+            self.waveform_stability_count = 1
+
+        if self.waveform_stability_count >= self.waveform_stability_threshold:
+            self.current_waveform = candidate_waveform
+            self.pending_waveform = None
+            self.waveform_stability_count = 0
+
+        waveform = self.current_waveform
         return {
             "frequency": frequency,
             "volume": float(volume),

@@ -1,7 +1,6 @@
 
 import numpy as np
 import sounddevice as sd
-import time
 
 
 class SoundEngine:
@@ -14,6 +13,8 @@ class SoundEngine:
         self.pan = 0.0
         self.waveform = "sine"
 
+        self.previous_waveform = "sine"
+
         self.target_frequency = 440.0
         self.target_volume = 0.5
         self.target_pan = 0.0
@@ -23,6 +24,9 @@ class SoundEngine:
         self.fade_samples = sample_rate
 
         self.smoothing = 0.002
+        self.transition_samples = int(sample_rate * 0.1)
+        self.transition_position = self.transition_samples
+
         self.stream = None
 
     def start(self):
@@ -62,7 +66,28 @@ class SoundEngine:
                 f"Unknown waveform. Choose from: {available}"
             )
 
-        self.waveform = waveform
+        if waveform != self.waveform:
+            self.previous_waveform = self.waveform
+            self.waveform = waveform
+            self.transition_position = 0
+
+    def _generate_waveform(self, phases, waveform):
+
+        sine_wave = np.sin(phases)
+
+        if waveform == "sine":
+            return sine_wave
+
+        elif waveform == "square":
+            return np.where(sine_wave >= 0, 1.0, -1.0)
+
+        elif waveform == "sawtooth":
+            cycle = np.mod(phases, 2 * np.pi) / (2 * np.pi)
+            return 2 * cycle - 1
+
+        elif waveform == "triangle":
+            cycle = np.mod(phases, 2 * np.pi) / (2 * np.pi)
+            return 1 - 4 * np.abs(cycle - 0.5)
 
     def _audio_callback(self, outdata, frames, time_info, status):
 
@@ -90,25 +115,43 @@ class SoundEngine:
             self.phase + np.cumsum(phase_steps) - phase_steps
         )
 
-        sine_wave = np.sin(phases)
+        # Generate and crossfade waveforms
+        new_audio = self._generate_waveform(
+            phases,
+            self.waveform
+        )
 
-        # Select waveform
-        if self.waveform == "sine":
-            audio = sine_wave
+        if self.transition_position < self.transition_samples:
 
-        elif self.waveform == "square":
-            audio = np.where(sine_wave >= 0, 1.0, -1.0)
+            old_audio = self._generate_waveform(
+                phases,
+                self.previous_waveform
+            )
 
-        elif self.waveform == "sawtooth":
-            cycle = np.mod(phases, 2 * np.pi) / (2 * np.pi)
-            audio = 2 * cycle - 1
+            transition_curve = np.clip(
+                (
+                    self.transition_position +
+                    np.arange(frames)
+                ) / self.transition_samples,
+                0,
+                1
+            )
 
-        elif self.waveform == "triangle":
-            cycle = np.mod(phases, 2 * np.pi) / (2 * np.pi)
-            audio = 1 - 4 * np.abs(cycle - 0.5)
+            audio = (
+                old_audio * (1 - transition_curve) +
+                new_audio * transition_curve
+            )
+
+            self.transition_position = min(
+                self.transition_position + frames,
+                self.transition_samples
+            )
+
+        else:
+            audio = new_audio
 
         # Apply volume
-        audio = audio * volume
+        audio *= volume
 
         # Initial fade-in
         if self.sample_position < self.fade_samples:
@@ -145,11 +188,10 @@ class SoundEngine:
             self.stream.close()
             self.stream = None
 
-        print("Sound engine stopped.")
 
-
-# Test waveform selection
 if __name__ == "__main__":
+
+    import time
 
     engine = SoundEngine()
 
